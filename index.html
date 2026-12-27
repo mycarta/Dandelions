@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#1a3a1a">
   <title>Dandelions</title>
   <link rel="manifest" href="manifest.json">
@@ -20,13 +20,13 @@
         <div id="round-counter">Round 1 of 7</div>
         <div id="header-controls">
           <div id="mode-selector" role="group" aria-label="Game mode">
-            <button class="mode-btn active" data-mode="cpu" type="button">vs Computer</button>
-            <button class="mode-btn"        data-mode="2p"  type="button">2 Players</button>
+            <button class="mode-btn active" data-mode="cpu" type="button" aria-pressed="true">vs Computer</button>
+            <button class="mode-btn"        data-mode="2p"  type="button" aria-pressed="false">2 Players</button>
           </div>
           <div id="difficulty" role="group" aria-label="Wind difficulty">
-            <button class="diff-btn active" data-diff="easy"   type="button">Easy Wind</button>
-            <button class="diff-btn"        data-diff="hard"   type="button">Hard Wind</button>
-            <button class="diff-btn"        data-diff="expert" type="button">Expert Wind</button>
+            <button class="diff-btn active" data-diff="easy"   type="button" aria-pressed="true">Easy Wind</button>
+            <button class="diff-btn"        data-diff="hard"   type="button" aria-pressed="false">Hard Wind</button>
+            <button class="diff-btn"        data-diff="expert" type="button" aria-pressed="false">Expert Wind</button>
           </div>
           <button id="tutorial-btn" type="button">Tutorial</button>
         </div>
@@ -36,7 +36,7 @@
         <div class="grid-wrap">
           <svg id="grid"
                viewBox="0 0 500 500"
-               role="grid"
+               role="group"
                aria-label="Game board"
                xmlns="http://www.w3.org/2000/svg">
           </svg>
@@ -46,7 +46,7 @@
 
         <!-- Tutorial instruction panel (replaces status during tutorial) -->
         <div id="tut-panel" hidden>
-          <p id="tut-msg"></p>
+          <p id="tut-msg" aria-live="polite"></p>
           <div id="tut-actions"></div>
         </div>
 
@@ -59,7 +59,7 @@
           </svg>
         </div>
 
-        <div id="status" aria-live="polite">Tap a square to plant</div>
+        <div id="status" aria-live="polite">Tap a square to plant, or tap Tutorial to learn the rules.</div>
 
         <!-- Confetti container for win celebration -->
         <div id="confetti" aria-hidden="true"></div>
@@ -80,7 +80,7 @@
     <aside id="how-to-play" aria-label="How to play">
       <button id="htp-toggle" type="button"
               aria-expanded="false"
-              aria-controls="htp-body">How to Play &#x25B8;</button>
+              aria-controls="htp-body">How to Play <span aria-hidden="true">&#x25B8;</span></button>
 
       <div id="htp-body" class="htp-collapsed">
         <h2>How to Play</h2>

@@ -145,6 +145,68 @@ const COMPASS_XY = {
   NW: [-58, -58]
 };
 
+// ── Accessibility helpers ───────────────────────────────────────────────────
+
+const DIR_NAMES = {
+  N: 'north', NE: 'north-east', E: 'east', SE: 'south-east',
+  S: 'south', SW: 'south-west', W: 'west', NW: 'north-west'
+};
+const capitalise = w => w.charAt(0).toUpperCase() + w.slice(1);
+
+const VAL_NAME = v => v === 0 ? 'empty' : v === 1 ? 'flower' : 'seed';
+
+const LAUNCH_STATUS = 'Tap a square to plant, or tap Tutorial to learn the rules.';
+const PLAY_STATUS   = 'Tap a square to plant';
+
+// Emoji and arrows are decoration: show them, but hide them from screen readers.
+const DECOR_RE = /(\p{Extended_Pictographic}\uFE0F?|[\u2192\u25B8\u25BE])/u;
+
+function setSpeakable(el, text) {
+  el.textContent = '';
+  for (const part of text.split(DECOR_RE)) {
+    if (!part) continue;
+    if (DECOR_RE.test(part)) {
+      const span = document.createElement('span');
+      span.setAttribute('aria-hidden', 'true');
+      span.textContent = part;
+      el.appendChild(span);
+    } else {
+      el.appendChild(document.createTextNode(part));
+    }
+  }
+}
+
+function cellLabel(r, c, val) {
+  return `Row ${r + 1}, column ${c + 1}: ${VAL_NAME(val)}`;
+}
+
+function labelDir(dir) {
+  const g = document.getElementById(`dir-${dir}`);
+  const name = DIR_NAMES[dir];
+  const cl = g.classList;
+  let label;
+  if (cl.contains('tappable'))       label = `Blow ${name}`;
+  else if (cl.contains('active'))    label = `${capitalise(name)}: blowing now`;
+  else if (cl.contains('last-used')) label = `${capitalise(name)}: used last round`;
+  else if (cl.contains('used'))      label = `${capitalise(name)}: used`;
+  else                               label = `${capitalise(name)}: not used yet`;
+  g.setAttribute('aria-label', label);
+  if (cl.contains('tappable')) {
+    g.setAttribute('role', 'button');
+    g.setAttribute('tabindex', '0');
+  } else {
+    g.setAttribute('role', 'img');
+    g.removeAttribute('tabindex');
+  }
+}
+
+function labelAllDirs() {
+  for (const dir of Object.keys(DIRECTIONS)) labelDir(dir);
+}
+
+let launchHintShown = true;   // cleared by the first move, a reset or the tutorial
+let lastPlanted = null;   // [r, c] of the most recent flower, to return keyboard focus
+
 function buildGrid() {
   const svg = document.getElementById('grid');
   svg.innerHTML = '';
@@ -156,7 +218,7 @@ function buildGrid() {
         class: 'cell empty',
         role: 'button',
         tabindex: '0',
-        'aria-label': `Row ${r + 1} column ${c + 1}`
+        'aria-label': cellLabel(r, c, 0)
       });
 
       const rect = svgEl('rect', {
@@ -180,7 +242,10 @@ function buildGrid() {
 
       g.addEventListener('click', () => handleCellClick(r, c));
       g.addEventListener('keydown', e => {
-        if (e.key === 'Enter' || e.key === ' ') handleCellClick(r, c);
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();   // stop Space from scrolling the page
+          handleCellClick(r, c);
+        }
       });
 
       svg.appendChild(g);
@@ -201,7 +266,7 @@ function buildCompass() {
   svg.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 5, class: 'compass-center' }));
 
   for (const [dir, [cx, cy]] of Object.entries(COMPASS_XY)) {
-    const g = svgEl('g', { id: `dir-${dir}`, class: 'dir-group' });
+    const g = svgEl('g', { id: `dir-${dir}`, class: 'dir-group', role: 'img' });
 
     // Spoke line from center to near the label
     const len = Math.hypot(cx, cy);
@@ -226,11 +291,26 @@ function buildCompass() {
     text.textContent = dir;
     g.appendChild(text);
 
+    // Strike-through: a second cue (besides dimming) that a direction is used
+    const half = dir.length === 1 ? 8 : 13;
+    g.appendChild(svgEl('line', {
+      x1: cx - half, y1: cy, x2: cx + half, y2: cy,
+      class: 'dir-strike'
+    }));
+
     // Compass direction click handler (active only in 2P Wind turn)
     g.addEventListener('click', () => handleCompassClick(dir));
+    g.addEventListener('keydown', e => {
+      if (!g.classList.contains('tappable')) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        handleCompassClick(dir);
+      }
+    });
 
     svg.appendChild(g);
   }
+  labelAllDirs();
 }
 
 // ── Render Functions ─────────────────────────────────────────────────────────
@@ -244,6 +324,7 @@ function renderBoard() {
 
       // Reset state classes
       g.className.baseVal = 'cell';
+      g.setAttribute('aria-label', cellLabel(r, c, val));
 
       if (val === 0) {
         g.classList.add('empty');
@@ -279,14 +360,25 @@ function renderCompass(activeDir = null) {
       g.classList.add('used');            // older gusts
     }
   }
+  labelAllDirs();
 }
 
 function renderRound() {
   document.getElementById('round-counter').textContent = `Round ${round} of 7`;
 }
 
-function setStatus(msg) {
-  document.getElementById('status').textContent = msg;
+// `spoken`, if given, replaces what screen readers hear (e.g. "north-east" for "NE").
+function setStatus(msg, spoken) {
+  const el = document.getElementById('status');
+  if (spoken === undefined) { setSpeakable(el, msg); return; }
+  el.textContent = '';
+  const shown = document.createElement('span');
+  shown.setAttribute('aria-hidden', 'true');
+  shown.textContent = msg;
+  const said = document.createElement('span');
+  said.className = 'sr-only';
+  said.textContent = spoken;
+  el.append(shown, said);
 }
 
 // ── Wind AI ──────────────────────────────────────────────────────────────────
@@ -354,6 +446,8 @@ function handleCellClick(row, col) {
 
   inputLocked = true;
   round++;
+  lastPlanted = [row, col];
+  launchHintShown = false;
 
   board = placeFlower(board, row, col);
   renderBoard();
@@ -394,7 +488,7 @@ function windTurn() {
   renderBoard();
   animateSeedsBlow(beforeBoard, dir);
   renderCompass(dir);
-  setStatus(`Wind blows ${dir}!`);
+  setStatus(`Wind blows ${dir}!`, `Wind blows ${DIR_NAMES[dir]}!`);
 
   if (checkWin(board)) {
     setTimeout(endGame, 900);
@@ -406,7 +500,7 @@ function windTurn() {
   } else {
     setTimeout(() => {
       renderCompass(null);    // de-highlight active direction
-      setStatus('Tap a square to plant');
+      setStatus(PLAY_STATUS);
       inputLocked = false;
     }, 1200);
   }
@@ -421,6 +515,7 @@ function showPassOverlay(msg, onReady) {
 
   msgEl.textContent = msg;
   overlay.hidden = false;
+  btn.focus();
 
   const handler = () => {
     btn.removeEventListener('click', handler);
@@ -438,12 +533,17 @@ function enableCompassTaps() {
       g.classList.add('tappable');
     }
   }
+  labelAllDirs();
+  // Keyboard players: put focus on the first direction they can blow
+  const first = Object.keys(DIRECTIONS).find(d => unused.includes(d));
+  if (first) document.getElementById(`dir-${first}`).focus();
 }
 
 function disableCompassTaps() {
   for (const dir of Object.keys(DIRECTIONS)) {
     document.getElementById(`dir-${dir}`).classList.remove('tappable');
   }
+  labelAllDirs();
 }
 
 function handleCompassClick(dir) {
@@ -462,7 +562,7 @@ function handleCompassClick(dir) {
   renderBoard();
   animateSeedsBlow(beforeBoard, dir);
   renderCompass(dir);
-  setStatus(`Wind blows ${dir}!`);
+  setStatus(`Wind blows ${dir}!`, `Wind blows ${DIR_NAMES[dir]}!`);
 
   if (checkWin(board)) {
     setTimeout(endGame, 900);
@@ -476,8 +576,10 @@ function handleCompassClick(dir) {
     setTimeout(() => {
       renderCompass(null);
       showPassOverlay('Pass to the Dandelion player', () => {
-        setStatus('Tap a square to plant');
+        setStatus(PLAY_STATUS);
         inputLocked = false;
+        // Keyboard players: return focus to the board where they last planted
+        if (lastPlanted) document.getElementById(`cell-${lastPlanted[0]}-${lastPlanted[1]}`).focus();
       });
     }, 1200);
   }
@@ -670,6 +772,8 @@ function startTutorial() {
   // Freeze any running game
   inputLocked = true;
   tutState = { active: true, step: 0, board: createBoard(), usedDirs: [] };
+  launchHintShown = false;
+  setStatus(PLAY_STATUS);   // the launch hint no longer applies once the tutorial is open
   renderCompass(null);
   renderBoardFrom(tutState.board);
   showTutStep(0);
@@ -693,16 +797,16 @@ function showTutStep(n) {
 
   // Update message (swap for instructions that live over the grid on 'tap' steps)
   if (step.type === 'tap') {
-    msgEl.textContent = step.msg;
+    setSpeakable(msgEl, step.msg);
     actEl.innerHTML   = '';
   } else {
-    msgEl.textContent = step.msg;
+    setSpeakable(msgEl, step.msg);
     actEl.innerHTML   = '';
 
     const nextBtn = document.createElement('button');
     nextBtn.type      = 'button';
     nextBtn.className = 'tut-btn';
-    nextBtn.textContent = step.btnLabel || 'Next \u2192';
+    setSpeakable(nextBtn, step.btnLabel || 'Next \u2192');
     nextBtn.addEventListener('click', () => {
       nextBtn.disabled = true;
       if (step.type === 'wind') {
@@ -740,13 +844,17 @@ function runTutWind(dir, cb) {
   const dg = document.getElementById(`dir-${dir}`);
   if (dg) {
     dg.className.baseVal = 'dir-group active';
-    setTimeout(() => { dg.className.baseVal = 'dir-group last-used'; }, 1400);
+    labelDir(dir);
+    setTimeout(() => { dg.className.baseVal = 'dir-group last-used'; labelDir(dir); }, 1400);
   }
   setTimeout(cb, 1500);
 }
 
 function setTutHighlight(r, c) {
-  document.getElementById(`cell-${r}-${c}`)?.classList.add('tut-highlight');
+  const g = document.getElementById(`cell-${r}-${c}`);
+  if (!g) return;
+  g.classList.add('tut-highlight');
+  g.setAttribute('aria-label', `${cellLabel(r, c, tutState.board[r][c])}, glowing square`);
 }
 
 function clearTutHighlight() {
@@ -761,6 +869,7 @@ function renderBoardFrom(brd) {
       const text = g.querySelector('text');
       const val  = brd[r][c];
       g.className.baseVal = 'cell';
+      g.setAttribute('aria-label', cellLabel(r, c, val));
 
       if (val === 0) {
         g.classList.add('empty');
@@ -795,6 +904,7 @@ function endTutorial() {
 // ── Reset ────────────────────────────────────────────────────────────────────
 
 function resetGame() {
+  launchHintShown = false;
   document.getElementById('app').classList.remove('win', 'lose');
   document.getElementById('confetti').innerHTML = '';
   document.getElementById('pass-overlay').hidden = true;
@@ -803,7 +913,7 @@ function resetGame() {
   renderBoard();
   renderCompass(null);
   document.getElementById('round-counter').textContent = 'Round 1 of 7';
-  setStatus('Tap a square to plant');
+  setStatus(PLAY_STATUS);
 }
 
 // ── Initialise ───────────────────────────────────────────────────────────────
@@ -824,7 +934,8 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => {
       difficulty = btn.dataset.diff;
       document.querySelectorAll('.diff-btn').forEach(b =>
-        b.classList.toggle('active', b.dataset.diff === difficulty)
+        { b.classList.toggle('active', b.dataset.diff === difficulty);
+          b.setAttribute('aria-pressed', String(b.dataset.diff === difficulty)); }
       );
     });
   });
@@ -834,7 +945,8 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => {
       gameMode = btn.dataset.mode;
       document.querySelectorAll('.mode-btn').forEach(b =>
-        b.classList.toggle('active', b.dataset.mode === gameMode)
+        { b.classList.toggle('active', b.dataset.mode === gameMode);
+          b.setAttribute('aria-pressed', String(b.dataset.mode === gameMode)); }
       );
       // Hide/show difficulty toggle based on mode
       document.getElementById('difficulty').classList.toggle('hidden-toggle', gameMode === '2p');
@@ -849,6 +961,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const expanded = htpToggle.getAttribute('aria-expanded') === 'true';
     htpToggle.setAttribute('aria-expanded', String(!expanded));
     htpBody.classList.toggle('htp-collapsed', expanded);
-    htpToggle.textContent = expanded ? 'How to Play \u25B8' : 'How to Play \u25BE';
+    setSpeakable(htpToggle, expanded ? 'How to Play \u25B8' : 'How to Play \u25BE');
   });
+
+  // Launch-only hint: set just after load so the live region announces it.
+  // Any move, reset or the tutorial replaces it with the normal line.
+  setTimeout(() => { if (launchHintShown) setStatus(LAUNCH_STATUS); }, 50);
 });
