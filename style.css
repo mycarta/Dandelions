@@ -13,6 +13,12 @@ html, body {
   height: 100%;
 }
 
+/* Keep content clear of the iPhone status bar, notch and home indicator */
+html {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+           env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
 body {
   touch-action: manipulation;   /* no double-tap zoom delay; pinch-zoom still works */
   background: #1a3d1a;
@@ -525,7 +531,7 @@ footer {
 
   body {
     padding: 24px 16px 40px;
-    align-items: center;
+    align-items: safe center;   /* 'safe': never clip the top when the page is taller than the screen */
   }
 }
 
@@ -594,8 +600,8 @@ footer {
 /* Tutorial button */
 #tutorial-btn {
   background: transparent;
-  color: #a8d8a8;
-  border: 1px solid #3a6e3a;
+  color: #f5e642;               /* same yellow as the tutorial's glowing square */
+  border: 2px solid #f5e642;
   border-radius: 999px;
   padding: 0.35em 1.1em;
   font-size: clamp(0.75rem, 3vw, 0.85rem);
@@ -609,7 +615,6 @@ footer {
 
 #tutorial-btn:hover {
   background: #1f4a1f;
-  color: #c5e8c5;
 }
 
 #tutorial-btn:focus-visible {

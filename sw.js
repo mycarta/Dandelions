@@ -1,4 +1,4 @@
-const CACHE = 'dandelions-v7';
+const CACHE = 'dandelions-v8';
 
 const ASSETS = [
   '.',
